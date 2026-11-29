@@ -2,6 +2,8 @@
 
 A Java Swing desktop application for recording semester marks, grading each subject with credits and grade points, calculating the SGPA, generating semester grade reports (preview, print and PDF), and analysing class performance. Built as an Object Oriented Programming in Java project. The desktop app runs entirely offline: no server, no cloud database, no login and no network access.
 
+**Download the desktop app** (Windows and macOS, Java included): [Releases page](https://github.com/nithindev12/gradeflow/releases/latest).
+
 There is also an optional **web version** (section 13): the same grading code behind a Spring Boot API, a React website, Clerk sign-in and a PostgreSQL database, hostable for free. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
@@ -183,6 +185,21 @@ java -jar target/gradeflow-1.0.0-all.jar
 Use a separate data folder (handy for a demo): `-Dgradeflow.dataDir=./gradeflow-data`.
 
 **IntelliJ IDEA:** *File → Open* → `pom.xml` → *Open as Project*, set the Project SDK **and** Module SDK to 17 or later, then run `com.gradeflow.Main`.
+
+### Packaged apps (no Java needed) and publishing a new version
+
+| Script | Builds |
+|---|---|
+| `packaging/build-windows.ps1` (on Windows) | `dist/GradeFlow-<version>-windows.zip`: `GradeFlow.exe` with its own Java runtime, plus the runnable jar |
+| `packaging/build-macos.sh` (on a Mac) | `dist/GradeFlow-<version>-macos-<chip>.dmg`: `GradeFlow.app` with its own Java runtime |
+
+To publish a version for everyone, use the GitHub Action instead (free for public repositories):
+
+1. Set the new version in `pom.xml` (e.g. `<version>1.0.1</version>`), commit and push.
+2. On GitHub: **Actions → Build desktop app → Run workflow**.
+3. GitHub builds on Windows, an Apple-chip Mac and an Intel Mac, runs all tests, checks that each app starts, and creates or updates the release `v<version>` on the Releases page with all files, install notes and checksums. Untick *Publish* to only build and test.
+
+The apps are not code-signed (that needs a paid certificate / Apple Developer account), so Windows and macOS each ask once before the first start; the release notes explain what to click.
 
 ## 8. Data files, persistence and upgrading
 

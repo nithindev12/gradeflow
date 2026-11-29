@@ -1,0 +1,196 @@
+# Builds the GradeFlow desktop app for Windows and macOS on GitHub's own machines
+# (free for public repositories), runs all tests, checks that each packaged app starts,
+# and publishes the files on the repository's Releases (download) page.
+#
+# How to use: GitHub > Actions > "Build desktop app" > "Run workflow".
+# The version comes from pom.xml (<version>1.0.0</version>): the files go on the
+# release "v1.0.0", which is created if it does not exist and updated if it does.
+# Untick "Publish" to only build and test (the files are then attached to the run).
+name: Build desktop app
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the files on the download page (Releases)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-app-build
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Read the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        name: Read the version from pom.xml
+        run: |
+          version=$(tr -d '\r' < pom.xml | sed -n 's:^    <version>\(.*\)</version>$:\1:p' | head -n 1)
+          if ! [[ "$version" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version in pom.xml ('$version') must look like 1.0.0"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "### Building GradeFlow $version" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - label: windows
+            os: windows-latest
+          - label: macos-apple-silicon
+            os: macos-latest
+          - label: macos-intel
+            os: macos-15-intel   # GitHub's last Intel Mac machines (available until about August 2027)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # ---------- Windows ----------
+      - name: Build, test and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/build-windows.ps1 -Version $env:VERSION
+
+      - name: Check that GradeFlow.exe starts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'gradeflow-data'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $env:GRADEFLOW_DATA_DIR = $data
+          Start-Process -FilePath 'dist\GradeFlow\GradeFlow.exe'
+          Start-Sleep -Seconds 25
+          $log = Join-Path $data 'gradeflow.log.0'
+          if (Test-Path $log) { Get-Content $log }
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path $env:RUNNER_TEMP 'screenshot-windows.png'))
+          } catch { Write-Host "Screenshot not available: $_" }
+          $running = Get-Process -Name GradeFlow -ErrorAction SilentlyContinue
+          if (-not $running) { throw 'GradeFlow.exe closed by itself: it did not start correctly.' }
+          if (-not (Test-Path $log) -or -not (Select-String -Path $log -Pattern 'Starting GradeFlow' -Quiet)) {
+            throw 'GradeFlow.exe did not write its start-up log.'
+          }
+          if (Select-String -Path $log -Pattern 'SEVERE' -Quiet) { throw 'GradeFlow.exe logged an error while starting.' }
+          $running | Stop-Process -Force
+          Write-Host 'GradeFlow.exe started correctly.'
+
+      # ---------- macOS ----------
+      - name: Build, test and package (macOS)
+        if: runner.os == 'macOS'
+        run: bash packaging/build-macos.sh "$VERSION" "${MATRIX_LABEL#macos-}"
+        env:
+          MATRIX_LABEL: ${{ matrix.label }}
+
+      - name: Check that GradeFlow.app starts
+        if: runner.os == 'macOS'
+        run: |
+          data="$RUNNER_TEMP/gradeflow-data"
+          mkdir -p "$data"
+          GRADEFLOW_DATA_DIR="$data" dist/mac-app/GradeFlow.app/Contents/MacOS/GradeFlow > "$RUNNER_TEMP/gradeflow-output.txt" 2>&1 &
+          pid=$!
+          sleep 25
+          screencapture -x "$RUNNER_TEMP/screenshot-${{ matrix.label }}.png" || echo "Screenshot not available"
+          cat "$data/gradeflow.log.0" 2>/dev/null || true
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::GradeFlow.app closed by itself: it did not start correctly."
+            cat "$RUNNER_TEMP/gradeflow-output.txt"
+            exit 1
+          fi
+          grep -q "Starting GradeFlow" "$data/gradeflow.log.0" || { echo "::error::GradeFlow.app did not write its start-up log."; exit 1; }
+          if grep -q SEVERE "$data/gradeflow.log.0"; then echo "::error::GradeFlow.app logged an error while starting."; exit 1; fi
+          kill "$pid"
+          echo "GradeFlow.app started correctly."
+
+      # ---------- results ----------
+      - name: Keep the built files
+        uses: actions/upload-artifact@v7
+        with:
+          name: gradeflow-${{ matrix.label }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+            dist/*.jar
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the start-up screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-${{ matrix.label }}
+          path: ${{ runner.temp }}/screenshot-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  release:
+    name: Publish on the download page
+    needs: [version, build]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gradeflow-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write the release notes
+        run: |
+          ls -la dist
+          (cd dist && sha256sum GradeFlow-*) > checksums.txt
+          sed "s/{{VERSION}}/$VERSION/g" packaging/release-notes.md > notes.md
+          {
+            echo
+            echo '## Checksums (SHA-256)'
+            echo
+            echo '```'
+            cat checksums.txt
+            echo '```'
+          } >> notes.md
+
+      - name: Create or update the release
+        run: |
+          tag="v$VERSION"
+          title="GradeFlow $VERSION (desktop app)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --title "$title" --notes-file notes.md
+            gh release upload "$tag" dist/GradeFlow-* --clobber
+          else
+            gh release create "$tag" dist/GradeFlow-* --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi
+          echo "### Published: https://github.com/$GH_REPO/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
