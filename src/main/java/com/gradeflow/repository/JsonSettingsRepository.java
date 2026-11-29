@@ -1,6 +1,5 @@
 package com.gradeflow.repository;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.gradeflow.config.AppSettings;
 import com.gradeflow.config.GradeBand;
@@ -41,7 +40,6 @@ public class JsonSettingsRepository implements SettingsRepository {
 
     private final JsonFileStore store;
     private final Path backupDirectory;
-    private final Gson gson = GsonFactory.create();
 
     public JsonSettingsRepository(Path file, Path backupDirectory) {
         this.store = new JsonFileStore(file);
@@ -64,9 +62,27 @@ public class JsonSettingsRepository implements SettingsRepository {
         if (text.isEmpty()) {
             return AppSettings.defaults();
         }
+        return fromJson(text.get());
+    }
+
+    /**
+     * Converts settings to the {@code settings.json} format. Also used by the web
+     * server, which stores the same JSON in its database.
+     */
+    public static String toJson(AppSettings settings) {
+        return GsonFactory.create().toJson(toFile(Objects.requireNonNull(settings, "settings")));
+    }
+
+    /**
+     * Parses text in the {@code settings.json} format.
+     *
+     * @throws OutdatedDataException if it was saved by the earlier school version
+     * @throws DataLoadException     if it is damaged or invalid
+     */
+    public static AppSettings fromJson(String json) throws DataLoadException {
         SettingsFile data;
         try {
-            data = gson.fromJson(text.get(), SettingsFile.class);
+            data = GsonFactory.create().fromJson(json, SettingsFile.class);
         } catch (JsonParseException | IllegalStateException e) {
             throw new DataLoadException("The settings file is damaged and could not be read.", e);
         }
@@ -132,7 +148,7 @@ public class JsonSettingsRepository implements SettingsRepository {
     @Override
     public void save(AppSettings settings) throws DataAccessException {
         try {
-            store.writeAtomically(gson.toJson(toFile(settings)));
+            store.writeAtomically(toJson(settings));
         } catch (IOException e) {
             LOG.log(Level.SEVERE, "Failed to write " + store.getFile(), e);
             throw new DataAccessException("Settings could not be saved to:\n" + store.getFile()

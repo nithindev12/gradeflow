@@ -1,6 +1,8 @@
 # GradeFlow — Semester Grade Management System
 
-A Java Swing desktop application for recording semester marks, grading each subject with credits and grade points, calculating the SGPA, generating semester grade reports (preview, print and PDF), and analysing class performance. Built as an Object Oriented Programming in Java project. It runs entirely offline: no server, no cloud database, no login and no network access.
+A Java Swing desktop application for recording semester marks, grading each subject with credits and grade points, calculating the SGPA, generating semester grade reports (preview, print and PDF), and analysing class performance. Built as an Object Oriented Programming in Java project. The desktop app runs entirely offline: no server, no cloud database, no login and no network access.
+
+There is also an optional **web version** (section 13): the same grading code behind a Spring Boot API, a React website, Clerk sign-in and a PostgreSQL database, hostable for free. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
@@ -245,3 +247,21 @@ The records use the names of 15 well-known technology figures (Satya Nadella, Su
 - **PDF fonts:** Arial, DejaVu Sans or Liberation Sans is embedded when installed; otherwise built-in Helvetica is used and characters it cannot draw appear as `?`.
 - **Printing** needs an installed printer; otherwise use *Export PDF*.
 - **Single user, single instance:** two copies open on the same data folder would overwrite each other's changes.
+
+## 13. Web version (optional)
+
+The same application is also available as a website, so it can be used from any browser and the data is kept in an online database. The desktop app is unchanged and still works offline.
+
+| Folder | What it is |
+|---|---|
+| `server/` | Spring Boot REST API. It compiles this project's `src/main/java` (everything except the Swing `ui` package and `Main`), so grading, SGPA, statistics, validation and the PDF marksheet layout are **the same code** as the desktop app. Storage uses new `JdbcStudentRepository`, `JdbcSettingsRepository` and `JdbcActivityRepository` classes that implement the existing repository interfaces with SQL. |
+| `web/` | React + TypeScript website (Vite) with the same pages: Dashboard, Students, Add Student, Marksheets, Analytics, Settings. |
+| `Dockerfile`, `render.yaml` | Hosting the API on Render. |
+
+- **Sign-in:** Clerk. Every API request carries a Clerk session token, which the server verifies with Clerk's public keys.
+- **One class per teacher:** each signed-in user has a separate workspace (settings, students, marks, activity, backups).
+- **Database:** PostgreSQL (e.g. Neon). Tables are created automatically; see `server/src/main/resources/schema.sql`.
+- **Desktop ↔ web:** *Settings › Data* imports the desktop app's `students.json` / `settings.json`, and downloads the online data in the same format.
+- **Tests:** `cd server && mvn test` runs the API tests (sign-in, isolation between teachers, validation, results, PDF/CSV, import) against an embedded database and a real PostgreSQL server.
+
+Step-by-step free hosting (Clerk, Neon, Render, Vercel) and the keys you need: **[DEPLOYMENT.md](DEPLOYMENT.md)**.

@@ -21,3 +21,9 @@ Thumbs.db
 # Logs and local test data
 *.log
 gradeflow-data/
+
+# Web version: local database, secrets and build output
+gradeflow-web-data/
+server/gradeflow-web-data/
+.env
+.env.local

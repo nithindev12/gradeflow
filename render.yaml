@@ -1,0 +1,22 @@
+# Render Blueprint for the GradeFlow API (free plan).
+# Render > New > Blueprint > pick this repository. You will be asked for the
+# three values marked "sync: false" (see DEPLOYMENT.md for where to get them).
+services:
+  - type: web
+    name: gradeflow-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: TIME_ZONE
+        value: Asia/Kolkata
