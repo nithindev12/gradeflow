@@ -27,3 +27,6 @@ gradeflow-web-data/
 server/gradeflow-web-data/
 .env
 .env.local
+
+# Desktop app packages built by packaging/build-windows.ps1
+dist/
